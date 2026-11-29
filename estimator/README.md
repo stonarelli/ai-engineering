@@ -17,7 +17,7 @@ En modulos posteriores del master, este servicio evolucionara a una arquitectura
 
 - **Docker** y **Docker Compose** instalados
 - Una **API key** de OpenAI o Anthropic
-- Python **NO** es necesario localmente — todo se ejecuta dentro del contenedor
+- El backend puede ejecutarse en Docker. Para ejecutar el chat de Streamlit localmente, instala Python 3.11 o superior y uv.
 
 ## Inicio rapido con Docker (recomendado)
 
@@ -76,6 +76,7 @@ estimator/
 │   └── test_health.py      # Tests basicos
 ├── Dockerfile              # Build multi-stage con uv
 ├── docker-compose.yml      # Configuracion para desarrollo local
+├── streamlit_app.py        # Chat web y panel CAG
 └── pyproject.toml          # Dependencias y configuracion
 ```
 
@@ -86,58 +87,42 @@ Con el servicio corriendo, accede a la documentacion Swagger UI en:
 - **Swagger UI:** [http://localhost:8000/docs](http://localhost:8000/docs)
 - **ReDoc:** [http://localhost:8000/redoc](http://localhost:8000/redoc)
 
-## Sesion 3 — LiteLLM, Redis cache, SSE y Streamlit
+## Sesión 3 — Chat de estimación con Streamlit
 
-A partir de la Sesion 3 el servicio incorpora una capa de wrapper sobre el LLM que anade:
+La interfaz de `streamlit_app.py` permite escribir o pegar una transcripción de reunión de al menos 50 caracteres. FastAPI reutiliza la lógica de estimación CAG para llamar al modelo y envía los fragmentos por `POST /api/v1/estimate/stream`. El chat muestra la respuesta del asistente a medida que llega con `st.write_stream` y la guarda en el historial de la sesión.
 
-- **Fallback de proveedor** (LiteLLM Router) — si el modelo primario falla, se intenta el secundario
-- **Cache exact-match** en Redis — la misma transcripcion no vuelve a pagar tokens
-- **Streaming SSE** — endpoint `POST /api/v1/estimate/stream` que emite los tokens segun llegan
-- **UI Streamlit** — cliente real que consume el endpoint SSE
+El panel lateral muestra el **system prompt activo** en solo lectura y las **estimaciones de ejemplo** que se inyectan en ese prompt. Ambos se leen de `GET /api/v1/estimate/context`. Cuando termina el streaming, el panel muestra el **modelo utilizado**, los **tokens de entrada y salida** y el **tiempo de respuesta** de la última estimación completada.
 
-### Arrancar la stack completa
+LiteLLM registra los modelos que tienen credenciales configuradas. Si solo configuras `OPENAI_API_KEY`, el chat usa OpenAI con `PRIMARY_MODEL=gpt-4o-mini`. Si ambos modelos tienen credenciales, LiteLLM usa el secundario como respaldo. Redis reutiliza estimaciones para solicitudes equivalentes con el mismo prompt, modelo y parámetros. El panel identifica las respuestas de caché y muestra cero tokens nuevos.
 
-```bash
-cd estimator
-docker compose up --build
-# La API queda en http://localhost:8000 y Redis en redis://localhost:6379
-```
+### Ejecutar y probar el chat
 
-### Probar el endpoint SSE
+1. Desde `estimator`, configura `.env` a partir de `.env.example` y levanta FastAPI y Redis.
 
-Demo HTML: abrir [http://localhost:8000/static/sse_demo.html](http://localhost:8000/static/sse_demo.html).
+   ```bash
+   docker compose up --build
+   ```
 
-Desde CLI:
+2. En otra terminal, también desde `estimator`, instala las dependencias y arranca Streamlit.
+
+   ```bash
+   uv sync
+   uv run streamlit run streamlit_app.py
+   ```
+
+3. Abre [el chat](http://localhost:8501) y pega una transcripción. Por ejemplo, `El cliente necesita un portal web para consultar sus facturas, filtrarlas por fecha y descargarlas en PDF. El sistema de facturación ya dispone de una API.`
+
+Streamlit usa `ESTIMATOR_API_BASE_URL` para conectarse a FastAPI. El valor predeterminado es `http://localhost:8000`.
+
+### Probar el streaming y la caché desde la terminal
+
 ```bash
 curl -N -X POST http://localhost:8000/api/v1/estimate/stream \
   -H 'Content-Type: application/json' \
   -d '{"transcription": "We need a small CRM with auth, contacts and roles. MVP six weeks."}'
 ```
 
-### Verificar la cache
-
-```bash
-# La misma peticion dos veces — la segunda devuelve cache_hit: true
-curl -s localhost:8000/api/v1/estimate -H 'Content-Type: application/json' \
-  -d '{"transcription": "We need a small CRM with auth, contacts and roles. MVP six weeks."}' \
-  | jq '{cache_hit, cost_usd}'
-
-# Inspeccionar las claves en Redis
-docker compose exec redis redis-cli KEYS 'estimation:*'
-```
-
-### Streamlit
-
-Streamlit corre **fuera** de Docker y consume el endpoint SSE por HTTP:
-
-```bash
-cd estimator
-uv sync
-uv run streamlit run streamlit_app.py
-# Abrir http://localhost:8501
-```
-
-La URL del backend se lee de `ESTIMATOR_API_BASE_URL` (default `http://localhost:8000`).
+El flujo SSE envía eventos `token`, seguidos de `metrics` y `done` al completarse. Con Redis disponible, repite la misma solicitud para comprobar que el evento `metrics` informa `cache_hit: true`. También puedes probar el streaming en la [demo HTML](http://localhost:8000/static/sse_demo.html).
 
 ---
 
