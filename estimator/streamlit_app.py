@@ -9,6 +9,7 @@ local uvicorn or against docker-compose.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 
@@ -18,8 +19,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-API_BASE_URL = os.getenv("ESTIMATOR_API_BASE_URL", "http://localhost:8000")
-STREAM_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/api/v1/estimate/stream"
+API_BASE_URL = os.getenv("ESTIMATOR_API_BASE_URL", "http://localhost:8000").rstrip("/")
+STREAM_ENDPOINT = f"{API_BASE_URL}/api/v1/estimate/stream"
+CONTEXT_ENDPOINT = f"{API_BASE_URL}/api/v1/estimate/context"
 
 st.set_page_config(page_title="Software Estimator", page_icon="📊")
 st.title("Software Estimator")
@@ -47,6 +49,7 @@ def stream_estimation(transcription: str) -> Iterator[str]:
         response.raise_for_status()
         current_event = "token"
         data_lines: list[str] = []
+        metrics = None
         for raw_line in response.iter_lines():
             if raw_line == "":
                 if data_lines:
@@ -56,7 +59,11 @@ def stream_estimation(transcription: str) -> Iterator[str]:
                         yield payload_text
                     elif current_event == "error":
                         yield f"\n\n[error] {payload_text}"
+                    elif current_event == "metrics":
+                        metrics = json.loads(payload_text)
                     elif current_event == "done":
+                        if metrics is not None:
+                            st.session_state.last_metrics = metrics
                         return
                 current_event = "token"
                 continue
@@ -84,28 +91,46 @@ if prompt := st.chat_input("Paste your meeting transcription here..."):
 
     with st.chat_message("assistant"):
         placeholder = st.empty()
-        full_response = ""
         try:
-            for chunk in stream_estimation(prompt):
-                full_response += chunk
-                placeholder.markdown(full_response + "▍")
-            placeholder.markdown(full_response)
+            with placeholder.container():
+                response = st.write_stream(stream_estimation(prompt))
         except httpx.HTTPError as exc:
-            full_response = f"Could not reach the estimator at `{STREAM_ENDPOINT}`: {exc}"
-            placeholder.error(full_response)
-        response = full_response
+            response = f"Could not reach the estimator at `{STREAM_ENDPOINT}`: {exc}"
+            placeholder.error(response)
 
     st.session_state.messages.append({"role": "assistant", "content": response})
 
 
 with st.sidebar:
-    st.header("Service")
-    st.code(STREAM_ENDPOINT, language="text")
-    primary = os.getenv("PRIMARY_MODEL", "gpt-4o-mini")
-    fallback = os.getenv("FALLBACK_MODEL", "claude-haiku-4-5-20251001")
-    st.markdown(f"**Primary model:** `{primary}`")
-    st.markdown(f"**Fallback model:** `{fallback}`")
-    st.markdown(f"**Cache TTL:** `{os.getenv('CACHE_TTL', '86400')}s`")
+    st.header("CAG")
+    try:
+        context_response = httpx.get(CONTEXT_ENDPOINT, timeout=3)
+        context_response.raise_for_status()
+        context = context_response.json()
+    except (httpx.HTTPError, ValueError):
+        st.caption("No se pudo cargar el contexto de FastAPI.")
+    else:
+        with st.expander("System prompt activo"):
+            st.code(context["system_prompt"], language=None, wrap_lines=True)
+        with st.expander("Contexto estático inyectado"):
+            st.markdown(context["examples"])
+
+    st.subheader("Última estimación completada")
+    if metrics := st.session_state.get("last_metrics"):
+        st.markdown(f"**Modelo**  \n{metrics['model']}")
+        if metrics["cache_hit"]:
+            st.caption("Respuesta de la caché. Se muestra el modelo de origen.")
+        for label, key in (
+            ("Tokens de entrada", "input_tokens"),
+            ("Tokens de salida", "output_tokens"),
+        ):
+            value = metrics[key]
+            st.metric(label, value if value is not None else "No disponible")
+        st.metric("Tiempo de respuesta", f"{metrics['latency_ms']:,} ms")
+    else:
+        st.caption("Las métricas aparecerán al completar una estimación.")
+
     if st.button("Clear chat history"):
         st.session_state.messages = []
+        st.session_state.pop("last_metrics", None)
         st.rerun()

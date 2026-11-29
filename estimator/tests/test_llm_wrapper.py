@@ -155,3 +155,36 @@ def test_complete_stream_yields_chunks_and_caches(wrapper: LLMWrapper) -> None:
         )
     assert router_call.call_count == 0
     assert "".join(replayed) == "Hello world"
+
+
+@pytest.mark.parametrize(
+    ("openai_key", "anthropic_key", "expected_models"),
+    [
+        ("fake-openai", None, ["gpt-4o-mini"]),
+        (None, "fake-anthropic", ["claude-haiku-4-5-20251001"]),
+        ("fake-openai", "fake-anthropic", ["gpt-4o-mini", "claude-haiku-4-5-20251001"]),
+    ],
+)
+def test_router_registers_only_models_with_credentials(
+    openai_key: str | None, anthropic_key: str | None, expected_models: list[str]
+) -> None:
+    with patch("app.services.llm_wrapper.Router") as router:
+        wrapper = LLMWrapper(
+            openai_api_key=openai_key,
+            anthropic_api_key=anthropic_key,
+            primary_model="gpt-4o-mini",
+            fallback_model="claude-haiku-4-5-20251001",
+            timeout=30,
+            num_retries=2,
+            cache=EstimationCache(fakeredis.FakeRedis(decode_responses=True), ttl=60),
+        )
+
+    kwargs = router.call_args.kwargs
+    assert wrapper.primary_model == expected_models[0]
+    assert [entry["litellm_params"]["model"] for entry in kwargs["model_list"]] == expected_models
+    assert kwargs["model_list"][0]["model_name"] == "estimator"
+    if len(expected_models) == 2:
+        assert kwargs["model_list"][1]["model_name"] == "estimator-fallback"
+        assert kwargs["fallbacks"] == [{"estimator": ["estimator-fallback"]}]
+    else:
+        assert kwargs["fallbacks"] == []

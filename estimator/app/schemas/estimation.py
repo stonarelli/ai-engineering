@@ -107,3 +107,11 @@ class StreamEstimationRequest(BaseModel):
     transcription: str = Field(..., min_length=50, description="Meeting transcription text")
     model: str | None = Field(default=None, description="Override the default model")
     max_tokens: int = Field(default=4000, gt=0, le=16000)
+
+
+class StreamEstimationMetrics(BaseModel):
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int
+    cache_hit: bool = False

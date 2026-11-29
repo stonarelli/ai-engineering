@@ -97,9 +97,20 @@ class GenerationOptions:
 # ---------------------------------------------------------------------------
 
 
+DEFAULT_EXAMPLE_FORMAT: ExampleFormat = "markdown"
+DEFAULT_NUM_EXAMPLES = 3
+
+
+def build_examples_context(
+    example_format: ExampleFormat = DEFAULT_EXAMPLE_FORMAT,
+    num_examples: int = DEFAULT_NUM_EXAMPLES,
+) -> str:
+    return format_examples_for_prompt(select_examples(num_examples), example_format)
+
+
 def build_system_prompt(
-    example_format: ExampleFormat = "markdown",
-    num_examples: int = 3,
+    example_format: ExampleFormat = DEFAULT_EXAMPLE_FORMAT,
+    num_examples: int = DEFAULT_NUM_EXAMPLES,
     use_examples: bool = True,
     inline_cleaning: bool = False,
 ) -> str:
@@ -117,7 +128,7 @@ def build_system_prompt(
 
     examples_block = ""
     if use_examples and num_examples > 0:
-        rendered = format_examples_for_prompt(select_examples(num_examples), example_format)
+        rendered = build_examples_context(example_format, num_examples)
         if rendered:
             examples_block = (
                 "Below are reference estimations from previous projects. Use them as a guide "

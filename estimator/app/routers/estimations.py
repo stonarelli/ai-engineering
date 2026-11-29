@@ -9,12 +9,14 @@ from app.dependencies import get_llm_wrapper
 from app.schemas.estimation import (
     EstimationRequest,
     EstimationResponse,
+    StreamEstimationMetrics,
     StreamEstimationRequest,
 )
 from app.services.evaluation import evaluate_estimation_structure
 from app.services.llm_service import (
     GenerationOptions,
     LLMServiceError,
+    build_examples_context,
     build_system_prompt,
     generate_estimation,
 )
@@ -53,6 +55,15 @@ async def create_estimation(request: EstimationRequest) -> EstimationResponse:
     return EstimationResponse(**result, validation=validation)
 
 
+@router.get("/estimate/context")
+def get_estimation_context() -> dict[str, str]:
+    """Return the prompt and examples used by streaming estimations."""
+    return {
+        "system_prompt": build_system_prompt(),
+        "examples": build_examples_context(),
+    }
+
+
 @router.post("/estimate/stream")
 async def create_estimation_stream(
     request: StreamEstimationRequest,
@@ -76,11 +87,11 @@ async def create_estimation_stream(
             max_tokens=request.max_tokens,
         )
 
-        def _next_chunk() -> str | None:
+        def _next_chunk() -> str | StreamEstimationMetrics | None:
             try:
                 return next(chunks)
-            except StopIteration:
-                return None
+            except StopIteration as finished:
+                return finished.value
             except Exception as exc:  # noqa: BLE001 — surface as SSE error event
                 log.error("estimate_stream_failed", error=str(exc), error_type=type(exc).__name__)
                 raise
@@ -88,6 +99,9 @@ async def create_estimation_stream(
         try:
             while True:
                 chunk = await loop.run_in_executor(None, _next_chunk)
+                if isinstance(chunk, StreamEstimationMetrics):
+                    yield {"event": "metrics", "data": chunk.model_dump_json()}
+                    break
                 if chunk is None:
                     break
                 if chunk:
