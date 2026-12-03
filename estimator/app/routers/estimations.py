@@ -1,6 +1,7 @@
 """Endpoints for the estimation API.
 
-POST /api/v1/estimate          — blocking, returns the full estimation in one shot.
+POST /estimate                 — blocking estimation for the form.
+POST /api/v1/estimate          — blocking estimation that also accepts transcriptions.
 POST /api/v1/estimate/stream   — Server-Sent Events stream of phase + token events.
 """
 
@@ -15,12 +16,16 @@ from fastapi.responses import StreamingResponse
 
 from app.dependencies import get_llm_wrapper
 from app.prompts import render_estimation_prompt
-from app.schemas.estimation import EstimationRequest, EstimationResponse
+from app.schemas.estimation import (
+    EstimationRequest,
+    EstimationResponse,
+    TranscriptionEstimationRequest,
+)
 from app.services.llm_wrapper import LLMWrapper
 
 log = structlog.get_logger()
 
-router = APIRouter(prefix="/api/v1", tags=["estimations"])
+router = APIRouter(tags=["estimations"])
 
 PROMPT_VERSION = "v1"
 
@@ -29,6 +34,21 @@ PROMPT_VERSION = "v1"
 def create_estimation(
     request: EstimationRequest,
     wrapper: LLMWrapper = Depends(get_llm_wrapper),
+) -> EstimationResponse:
+    return _estimate(request, wrapper)
+
+
+@router.post("/api/v1/estimate", response_model=EstimationResponse)
+def create_versioned_estimation(
+    request: TranscriptionEstimationRequest,
+    wrapper: LLMWrapper = Depends(get_llm_wrapper),
+) -> EstimationResponse:
+    return _estimate(request, wrapper)
+
+
+def _estimate(
+    request: EstimationRequest,
+    wrapper: LLMWrapper,
 ) -> EstimationResponse:
     """Render the versioned prompt pair and ask the LLM for an estimation."""
     system_prompt, user_message = render_estimation_prompt(request, version=PROMPT_VERSION)
@@ -59,9 +79,9 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@router.post("/estimate/stream")
+@router.post("/api/v1/estimate/stream")
 def stream_estimation(
-    request: EstimationRequest,
+    request: TranscriptionEstimationRequest,
     wrapper: LLMWrapper = Depends(get_llm_wrapper),
 ) -> StreamingResponse:
     """Stream the estimation as Server-Sent Events.

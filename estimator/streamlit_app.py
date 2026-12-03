@@ -1,7 +1,7 @@
 """Streamlit form for the estimator.
 
 Streamlit acts as an HTTP client of the FastAPI service: it submits a typed
-``EstimationRequest`` to ``POST /api/v1/estimate`` and renders the response
+``EstimationRequest`` to ``POST /estimate`` and renders the response
 text. The endpoint URL is read from ``ESTIMATOR_API_BASE_URL`` (loaded from
 the same ``.env`` as the API), so the same UI works against a local uvicorn
 or against docker-compose.
@@ -14,13 +14,20 @@ import os
 import httpx
 import streamlit as st
 from dotenv import load_dotenv
+from pydantic import ValidationError
 
-from app.schemas.estimation import DetailLevel, OutputFormat, ProjectType
+from app.schemas.estimation import (
+    DetailLevel,
+    EstimationRequest,
+    EstimationResponse,
+    OutputFormat,
+    ProjectType,
+)
 
 load_dotenv()
 
 API_BASE_URL = os.getenv("ESTIMATOR_API_BASE_URL", "http://localhost:8000")
-ESTIMATE_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/api/v1/estimate"
+ESTIMATE_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/estimate"
 
 st.set_page_config(page_title="Software Estimator", page_icon="📊")
 st.title("Software Estimator")
@@ -57,31 +64,34 @@ with st.form("estimation_form", clear_on_submit=False):
 
 
 if submitted:
-    if len(description.strip()) < 20:
-        st.error("The description must be at least 20 characters long.")
+    try:
+        request = EstimationRequest(
+            description=description.strip(),
+            project_type=project_type,
+            detail_level=detail_level,
+            output_format=output_format,
+        )
+    except ValidationError:
+        st.error("The description must be between 20 and 2000 characters long.")
     else:
-        payload = {
-            "description": description.strip(),
-            "project_type": project_type,
-            "detail_level": detail_level,
-            "output_format": output_format,
-        }
         with st.spinner("Calling the estimator service…"):
             try:
                 response = httpx.post(
                     ESTIMATE_ENDPOINT,
-                    json=payload,
+                    json=request.model_dump(mode="json"),
                     timeout=httpx.Timeout(120.0, connect=10.0),
                 )
                 response.raise_for_status()
-                body = response.json()
+                estimation = EstimationResponse.model_validate_json(response.content)
             except httpx.HTTPStatusError as exc:
                 st.error(f"Service returned {exc.response.status_code}: {exc.response.text}")
             except httpx.HTTPError as exc:
                 st.error(f"Could not reach the estimator at `{ESTIMATE_ENDPOINT}`: {exc}")
+            except ValidationError:
+                st.error("The estimator returned an invalid response.")
             else:
-                st.markdown(f"**Prompt version:** `{body.get('prompt_version', '?')}`")
-                st.markdown(body.get("text", ""))
+                st.markdown(f"**Prompt version:** `{estimation.prompt_version}`")
+                st.markdown(estimation.text)
 
 
 with st.sidebar:

@@ -31,16 +31,22 @@ class OutputFormat(str, Enum):
 
 
 class EstimationRequest(BaseModel):
-    """Typed payload sent by the business backend or Streamlit form."""
+    """Typed payload for the estimation form."""
+
+    description: str = Field(min_length=20, max_length=2000)
+    project_type: ProjectType
+    detail_level: DetailLevel
+    output_format: OutputFormat
+
+
+class TranscriptionEstimationRequest(EstimationRequest):
+    """Payload for the versioned API, which also accepts full transcriptions."""
 
     description: str = Field(
         min_length=20,
         max_length=80000,
         description="Free-text description or transcription of the project to estimate.",
     )
-    project_type: ProjectType = Field(description="Coarse-grained project category.")
-    detail_level: DetailLevel = Field(description="How deep the estimation should go.")
-    output_format: OutputFormat = Field(description="Shape of the rendered estimation.")
 
 
 class EstimationResponse(BaseModel):

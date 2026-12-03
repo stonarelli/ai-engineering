@@ -32,7 +32,7 @@ uv run uvicorn app.main:app --reload
 ### Probar el endpoint
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/estimate \
+curl -X POST http://localhost:8000/estimate \
   -H "Content-Type: application/json" \
   -d '{
     "description": "A small B2B SaaS to manage employee equipment loans across teams. Role-based access, audit trail, weekly digest.",
@@ -53,7 +53,7 @@ Respuesta:
 
 ### Cliente Streamlit
 
-El cliente Streamlit es un formulario que construye el JSON y muestra el `text` recibido. Corre fuera de Docker y consume la API por HTTP:
+El formulario Streamlit valida la descripción (de 20 a 2000 caracteres), envía el JSON con `POST /estimate` y muestra el `text` recibido. Corre fuera de Docker y consume la API por HTTP:
 
 ```bash
 cd estimator
@@ -74,7 +74,7 @@ La batería corre en milisegundos sin tocar APIs externas. Cubre cuatro categor�
 
 - `tests/test_schemas.py` — validaciones del `EstimationRequest` (longitudes, enums, campos obligatorios).
 - `tests/test_prompts.py` — render del template `v1`: `description` aparece dentro de `<project_description>`, los bloques condicionales por `output_format` y `detail_level` solo se incluyen cuando aplica, y `StrictUndefined` falla early ante variables faltantes.
-- `tests/test_estimate_endpoint.py` — endpoint con el wrapper LLM mockeado vía `app.dependency_overrides`: comprueba el contrato 200/422, que `system_prompt` y `user_message` viajan separados, y que la respuesta lleva `prompt_version="v1"`.
+- `tests/test_estimate_endpoint.py` — verifica los límites de `/estimate` y la compatibilidad de `/api/v1/estimate` con el wrapper LLM simulado. También comprueba que `system_prompt` y `user_message` viajan separados y que la respuesta incluye `prompt_version="v1"`.
 - `tests/test_llm_wrapper.py` y `tests/test_cache.py` — wrapper y cache de la Sesión 03, intactos.
 
 ## Estructura del proyecto
@@ -86,7 +86,7 @@ estimator/
 │   ├── config.py                      # Settings (Pydantic Settings, .env)
 │   ├── dependencies.py                # Singletons cacheados: cache + LLMWrapper
 │   ├── routers/
-│   │   └── estimations.py             # POST /api/v1/estimate
+│   │   └── estimations.py             # POST /estimate y API versionada
 │   ├── schemas/
 │   │   └── estimation.py              # EstimationRequest, EstimationResponse, enums
 │   ├── prompts/
@@ -105,7 +105,7 @@ estimator/
 │   ├── test_estimate_endpoint.py
 │   ├── test_llm_wrapper.py
 │   └── test_cache.py
-├── streamlit_app.py                   # Formulario que consume /api/v1/estimate
+├── streamlit_app.py                   # Formulario que consume /estimate
 ├── Dockerfile                         # Multi-stage con uv
 ├── docker-compose.yml                 # Servicio IA + Redis
 └── pyproject.toml

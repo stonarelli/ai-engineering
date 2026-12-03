@@ -1,4 +1,4 @@
-"""End-to-end tests for POST /api/v1/estimate.
+"""End-to-end tests for POST /estimate and POST /api/v1/estimate.
 
 The LLM is mocked via FastAPI's ``dependency_overrides`` mechanism: the test
 swaps the real ``LLMWrapper`` for a fake whose ``complete`` records the
@@ -55,14 +55,36 @@ VALID_PAYLOAD = {
 }
 
 
+@pytest.mark.parametrize("endpoint", ["/estimate", "/api/v1/estimate"])
 def test_valid_payload_returns_text_and_prompt_version(
-    client: TestClient, fake_wrapper: FakeWrapper
+    client: TestClient, fake_wrapper: FakeWrapper, endpoint: str
 ) -> None:
-    response = client.post("/api/v1/estimate", json=VALID_PAYLOAD)
+    response = client.post(endpoint, json=VALID_PAYLOAD)
     assert response.status_code == 200
-    body = response.json()
-    assert body["text"] == "fake estimation"
-    assert body["prompt_version"] == "v1"
+    assert response.json() == {"text": "fake estimation", "prompt_version": "v1"}
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "description_length", "expected_status"),
+    [
+        ("/estimate", 19, 422),
+        ("/estimate", 20, 200),
+        ("/estimate", 2000, 200),
+        ("/estimate", 2001, 422),
+        ("/api/v1/estimate", 2001, 200),
+    ],
+)
+def test_description_length_matches_route_contract(
+    client: TestClient,
+    fake_wrapper: FakeWrapper,
+    endpoint: str,
+    description_length: int,
+    expected_status: int,
+) -> None:
+    payload = {**VALID_PAYLOAD, "description": "x" * description_length}
+    response = client.post(endpoint, json=payload)
+    assert response.status_code == expected_status
+    assert len(fake_wrapper.calls) == (1 if expected_status == 200 else 0)
 
 
 def test_endpoint_passes_separate_system_and_user_messages(

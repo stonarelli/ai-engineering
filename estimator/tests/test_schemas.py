@@ -37,7 +37,7 @@ def test_description_below_minimum_length_fails() -> None:
 
 
 def test_description_above_maximum_length_fails() -> None:
-    payload = {**VALID_PAYLOAD, "description": "x" * 80001}
+    payload = {**VALID_PAYLOAD, "description": "x" * 2001}
     with pytest.raises(ValidationError) as exc_info:
         EstimationRequest(**payload)
     assert any(err["loc"] == ("description",) for err in exc_info.value.errors())
