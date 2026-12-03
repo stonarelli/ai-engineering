@@ -35,12 +35,14 @@ def render_estimation_prompt(
         A tuple ``(system_prompt, user_prompt)`` ready to be sent to the LLM
         as separate ``role: "system"`` and ``role: "user"`` messages.
     """
+    template_dir = f"estimation/{version}"
     context = {
         "description": request.description,
         "project_type": request.project_type.value,
         "detail_level": request.detail_level.value,
         "output_format": request.output_format.value,
+        "template_dir": template_dir,
     }
-    system = _env.get_template(f"estimation/{version}/system.j2").render(**context)
-    user = _env.get_template(f"estimation/{version}/user.j2").render(**context)
+    system = _env.get_template(f"{template_dir}/system.j2").render(**context)
+    user = _env.get_template(f"{template_dir}/user.j2").render(**context)
     return system, user

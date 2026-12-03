@@ -1,57 +1,57 @@
 <examples>
-The following examples illustrate the expected level of rigour and the tone of a well-formed estimation. They are reference outputs from past projects; do not copy their numbers, use them only as a calibration anchor.
+These fictional examples illustrate different combinations of format and detail. Follow the requested format and detail instructions above. Estimate hours, costs and duration from the current project description.
 
-<example>
+<example format="phase table" detail="summary">
 <project_description>
-A small B2B SaaS to manage employee equipment loans (laptops, headsets). Single tenant per customer, role-based access for HR and IT, audit trail of every loan, weekly email digest. No mobile app.
+An internal tool for a city plant nursery to schedule greenhouse inspections, record pest sightings and export a weekly report. Staff sign in through the city's existing identity provider.
 </project_description>
 <estimation>
 | phase            | duration_weeks | cost_eur | confidence_pct |
 |------------------|----------------|----------|----------------|
-| Discovery        | 1              | 2,500    | 85             |
-| Design           | 1              | 2,000    | 80             |
-| Implementation   | 5              | 14,500   | 70             |
-| QA               | 1              | 2,000    | 75             |
-| Launch           | 1              | 1,500    | 80             |
+| Discovery        | 1              | 1,250    | 85             |
+| Design           | 1              | 1,000    | 85             |
+| Implementation   | 4              | 7,500    | 70             |
+| QA               | 1              | 1,250    | 80             |
+| Launch           | 1              | 1,250    | 80             |
 
-Totals: 360 total_hours, 22,500 total_cost_eur, 9 total_duration_weeks.
-Team: 1 product designer (part-time), 1 backend developer, 1 full-stack developer.
+Totals: 200 total_hours, 12,250 total_cost_eur, 8 total_duration_weeks.
+Team: 1 full-stack developer and 1 part-time designer.
 </estimation>
 </example>
 
-<example>
+<example format="line items" detail="medium">
 <project_description>
-Native mobile app (iOS + Android) for a meal-prep startup: catalogue browsing, weekly subscription, payment via Stripe, push notifications, and a delivery tracking screen wired to an existing logistics API.
+A water utility needs a daily pipeline to load meter-reading CSV files into an existing warehouse schema. It must reject malformed rows, avoid duplicate records on reruns and alert operators when a file is missing. The utility already has a scheduler and alert channel.
 </project_description>
 <estimation>
-| phase            | duration_weeks | cost_eur | confidence_pct |
-|------------------|----------------|----------|----------------|
-| Discovery        | 2              | 4,500    | 80             |
-| Design           | 3              | 7,500    | 75             |
-| Implementation   | 9              | 32,500   | 65             |
-| QA               | 2              | 5,000    | 70             |
-| Launch           | 1              | 2,500    | 80             |
+Team: 1 data engineer at the developer rate. Discovery includes mapping to the existing schema.
 
-Totals: 800 total_hours, 52,000 total_cost_eur, 17 total_duration_weeks.
-Team: 1 designer, 2 mobile developers (one per platform), 1 backend developer (part-time), 1 QA engineer.
+1. Discovery (1 week, EUR 1,250). Data engineer, 20 h, EUR 1,250. Review sample files and agree on the mapping and duplicate key.
+2. Implementation (3 weeks, EUR 5,000 for items 2 and 3). Add CSV ingestion and quarantine for invalid rows. Data engineer, 40 h, EUR 2,500.
+3. Implementation continued. Add idempotent warehouse writes and missing-file alerts. Data engineer, 40 h, EUR 2,500.
+4. QA (1 week, EUR 1,250). Data engineer, 20 h, EUR 1,250. Replay a sample batch with missing files, duplicate rows and malformed values.
+5. Launch (1 week, EUR 1,250). Data engineer, 20 h, EUR 1,250. Enable the schedule, verify the first load and document recovery.
+
+Totals: 140 hours, EUR 8,750, 6 calendar weeks.
 </estimation>
 </example>
 
-<example>
+<example format="narrative" detail="detailed">
 <project_description>
-Internal tool to centralise marketing assets across three brands: search, tagging, role-based access for marketing and legal, and an approval workflow before assets become public.
+A conservation group wants an Android app for trail surveys. Volunteers record GPS points and photos offline, then sync at the ranger station over Wi-Fi. Staff review results in an existing web portal with an upload API.
 </project_description>
 <estimation>
-| phase            | duration_weeks | cost_eur | confidence_pct |
-|------------------|----------------|----------|----------------|
-| Discovery        | 1              | 2,500    | 85             |
-| Design           | 2              | 4,000    | 80             |
-| Implementation   | 6              | 18,000   | 70             |
-| QA               | 1              | 2,500    | 75             |
-| Launch           | 1              | 1,500    | 80             |
+Discovery takes one week and costs EUR 1,250 for 20 developer hours. The scope covers Android data capture and upload to the existing portal. Portal changes are excluded. Upload compatibility is a risk, so confirm authentication and run a sample upload before building the sync workflow.
 
-Totals: 460 total_hours, 28,500 total_cost_eur, 11 total_duration_weeks.
-Team: 1 designer (part-time), 1 backend developer, 1 frontend developer.
+Design takes two weeks and costs EUR 2,000 for 40 designer hours. Assume volunteers use one survey form. Make pending, failed and completed uploads visible. To reduce the risk of accidental deletion, validate the retry and delete flows on a prototype.
+
+Implementation takes five weeks and costs EUR 10,000 for 160 developer hours. It includes location capture, local photo storage and a persistent upload queue. Interrupted uploads could create duplicates, so keep a stable identifier for each observation and confirm with the API that retries are safe.
+
+QA takes two weeks and costs EUR 2,500 for 40 developer hours. Test on two agreed Android devices, including airplane mode and interrupted uploads. Photo storage can fill up during long surveys, so test at the device storage limit and confirm unsynced observations are retained when capture pauses.
+
+Launch takes one week and costs EUR 1,250 for 20 developer hours. Assume the group can distribute an internal Android build. Run a pilot at one ranger station and verify where the synced surveys appear in the portal before expanding access.
+
+The team is one Android developer and one part-time designer. The estimate totals 280 hours and EUR 17,000 over 11 calendar weeks.
 </estimation>
 </example>
 </examples>

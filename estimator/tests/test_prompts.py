@@ -9,8 +9,9 @@ sections only render when the matching enum value is requested, and that
 from __future__ import annotations
 
 import pytest
-from jinja2 import Environment, StrictUndefined, UndefinedError
+from jinja2 import ChoiceLoader, DictLoader, Environment, StrictUndefined, UndefinedError
 
+from app.prompts import loader
 from app.prompts.loader import render_estimation_prompt
 from app.schemas.estimation import (
     DetailLevel,
@@ -69,6 +70,28 @@ def test_examples_block_is_included_in_system_prompt() -> None:
     system, _ = render_estimation_prompt(request)
     assert "<examples>" in system
     assert "</examples>" in system
+
+
+def test_version_selects_system_user_and_examples(monkeypatch: pytest.MonkeyPatch) -> None:
+    original_loader = loader._env.loader
+    system_source, _, _ = original_loader.get_source(loader._env, "estimation/v1/system.j2")
+    v2_loader = DictLoader(
+        {
+            "estimation/v2/system.j2": f"v2 system\n{system_source}",
+            "estimation/v2/user.j2": "v2 user: {{ description }}",
+            "estimation/v2/examples.j2": "<examples>v2 examples</examples>",
+        }
+    )
+    monkeypatch.setattr(
+        loader, "_env", loader._env.overlay(loader=ChoiceLoader([v2_loader, original_loader]))
+    )
+    request = _make_request()
+
+    system, user = render_estimation_prompt(request, version="v2")
+
+    assert system.startswith("v2 system\n")
+    assert "<examples>v2 examples</examples>" in system
+    assert user == f"v2 user: {request.description}"
 
 
 def test_strict_undefined_raises_on_missing_variable() -> None:
