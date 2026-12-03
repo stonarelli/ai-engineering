@@ -57,6 +57,10 @@ def test_complete_returns_normalised_dict_and_caches(wrapper: LLMWrapper) -> Non
             thinking_budget=None,
         )
     assert mocked.call_count == 1
+    assert mocked.call_args.kwargs["messages"] == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "usr"},
+    ]
     assert result["estimation"] == "hello world"
     assert result["model"] == "gpt-4o-mini"
     assert result["provider"] == "openai"
@@ -132,7 +136,7 @@ def test_complete_stream_yields_chunks_and_caches(wrapper: LLMWrapper) -> None:
         SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="world"))]),
         SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None))]),
     ]
-    with patch("app.services.llm_wrapper.litellm.completion", return_value=iter(chunks)):
+    with patch.object(wrapper.router, "completion", return_value=iter(chunks)) as router_call:
         emitted = list(
             wrapper.complete_stream(
                 system_prompt="sys",
@@ -142,9 +146,10 @@ def test_complete_stream_yields_chunks_and_caches(wrapper: LLMWrapper) -> None:
             )
         )
     assert "".join(emitted) == "Hello world"
+    assert router_call.call_args.kwargs["stream_options"] == {"include_usage": True}
 
     # Now the same request hits the cache and replays the full text as one chunk.
-    with patch("app.services.llm_wrapper.litellm.completion") as direct:
+    with patch.object(wrapper.router, "completion") as router_call:
         replayed = list(
             wrapper.complete_stream(
                 system_prompt="sys",
@@ -153,5 +158,38 @@ def test_complete_stream_yields_chunks_and_caches(wrapper: LLMWrapper) -> None:
                 max_tokens=4000,
             )
         )
-    direct.assert_not_called()
+    router_call.assert_not_called()
     assert "".join(replayed) == "Hello world"
+
+
+@pytest.mark.parametrize(
+    ("openai_key", "anthropic_key", "expected_models"),
+    [
+        ("fake-openai", None, ["gpt-4o-mini"]),
+        (None, "fake-anthropic", ["claude-haiku-4-5-20251001"]),
+        ("fake-openai", "fake-anthropic", ["gpt-4o-mini", "claude-haiku-4-5-20251001"]),
+    ],
+)
+def test_router_registers_only_models_with_credentials(
+    openai_key: str | None, anthropic_key: str | None, expected_models: list[str]
+) -> None:
+    with patch("app.services.llm_wrapper.Router") as router:
+        wrapper = LLMWrapper(
+            openai_api_key=openai_key,
+            anthropic_api_key=anthropic_key,
+            primary_model="gpt-4o-mini",
+            fallback_model="claude-haiku-4-5-20251001",
+            timeout=30,
+            num_retries=2,
+            cache=EstimationCache(fakeredis.FakeRedis(decode_responses=True), ttl=60),
+        )
+
+    kwargs = router.call_args.kwargs
+    assert wrapper.primary_model == expected_models[0]
+    assert [entry["litellm_params"]["model"] for entry in kwargs["model_list"]] == expected_models
+    assert kwargs["model_list"][0]["model_name"] == "estimator"
+    if len(expected_models) == 2:
+        assert kwargs["model_list"][1]["model_name"] == "estimator-fallback"
+        assert kwargs["fallbacks"] == [{"estimator": ["estimator-fallback"]}]
+    else:
+        assert kwargs["fallbacks"] == []

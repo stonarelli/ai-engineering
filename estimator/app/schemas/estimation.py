@@ -54,3 +54,11 @@ class EstimationResponse(BaseModel):
 
     text: str = Field(description="Estimation rendered by the LLM as free text.")
     prompt_version: str = Field(description="Identifier of the prompt template used.")
+
+
+class StreamEstimationMetrics(BaseModel):
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int
+    cache_hit: bool = False

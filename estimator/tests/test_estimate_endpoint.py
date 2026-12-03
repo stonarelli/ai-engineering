@@ -87,10 +87,12 @@ def test_description_length_matches_route_contract(
     assert len(fake_wrapper.calls) == (1 if expected_status == 200 else 0)
 
 
+@pytest.mark.parametrize("endpoint", ["/estimate", "/api/v1/estimate"])
 def test_endpoint_passes_separate_system_and_user_messages(
-    client: TestClient, fake_wrapper: FakeWrapper
+    client: TestClient, fake_wrapper: FakeWrapper, endpoint: str
 ) -> None:
-    client.post("/api/v1/estimate", json=VALID_PAYLOAD)
+    response = client.post(endpoint, json=VALID_PAYLOAD)
+    assert response.status_code == 200
     assert len(fake_wrapper.calls) == 1
     call = fake_wrapper.calls[0]
     assert "system_prompt" in call

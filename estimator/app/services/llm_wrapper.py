@@ -4,10 +4,10 @@ and structured logging to every LLM call in the estimator.
 Design notes
 ------------
 - The wrapper exposes two primitives: ``complete()`` (blocking, full response) and
-  ``complete_stream()`` (yields chunks). Prompt building lives in
-  ``app.prompts.loader`` and the router glues both pieces together.
-- The Router is configured with two deployments under the same ``model_name``
-  ("estimator") so LiteLLM can switch from primary to fallback transparently.
+  ``complete_stream()`` (yields chunks). Higher-level orchestration (preprocessing,
+  validation, prompt building) stays in ``llm_service.py``.
+- The Router uses separate groups for the primary and fallback models and
+  only registers deployments with configured credentials.
   When the caller overrides the model per-request (Session 2 live demos), we
   bypass the Router and call ``litellm.completion`` directly with explicit
   credentials — that path has no fallback by design.
@@ -19,12 +19,14 @@ Design notes
 from __future__ import annotations
 
 import time
-from typing import Any, Iterator
+from collections.abc import Generator
+from typing import Any
 
 import litellm
 import structlog
 from litellm import Router
 
+from app.schemas.estimation import StreamEstimationMetrics
 from app.services.cache import EstimationCache
 
 log = structlog.get_logger()
@@ -76,32 +78,30 @@ class LLMWrapper:
     ):
         self.openai_api_key = openai_api_key
         self.anthropic_api_key = anthropic_api_key
-        self.primary_model = primary_model
-        self.fallback_model = fallback_model
         self.timeout = timeout
         self.num_retries = num_retries
         self.cache = cache
 
+        api_keys = {"openai": openai_api_key, "anthropic": anthropic_api_key}
+        configured_models = [
+            (primary_model, api_keys.get(_provider_from_model(primary_model), openai_api_key)),
+            (fallback_model, api_keys.get(_provider_from_model(fallback_model), anthropic_api_key)),
+        ]
+        deployments = [(model, key) for model, key in configured_models if key]
+        if not deployments:
+            raise ValueError("Configure an API key for the primary or fallback model")
+
+        self.primary_model = deployments[0][0]
+        groups = ("estimator", "estimator-fallback")
         self.router = Router(
             model_list=[
                 {
-                    "model_name": "estimator",
-                    "litellm_params": {
-                        "model": primary_model,
-                        "api_key": openai_api_key,
-                        "timeout": timeout,
-                    },
-                },
-                {
-                    "model_name": "estimator",
-                    "litellm_params": {
-                        "model": fallback_model,
-                        "api_key": anthropic_api_key,
-                        "timeout": timeout,
-                    },
-                },
+                    "model_name": group,
+                    "litellm_params": {"model": model, "api_key": key, "timeout": timeout},
+                }
+                for group, (model, key) in zip(groups, deployments)
             ],
-            fallbacks=[{"estimator": ["estimator"]}],
+            fallbacks=[{"estimator": ["estimator-fallback"]}] if len(deployments) == 2 else [],
             num_retries=num_retries,
         )
 
@@ -185,14 +185,9 @@ class LLMWrapper:
         user_message: str,
         model_override: str | None = None,
         max_tokens: int = 4000,
-    ) -> Iterator[str]:
-        """Yield text chunks as they arrive from the model.
-
-        Cache hits replay the cached estimation as a single chunk so the client UX
-        stays consistent. Cache misses stream live and the full text is cached
-        once the stream finishes (without ``cost_usd`` since LiteLLM does not
-        always report token usage for streaming calls).
-        """
+    ) -> Generator[str, None, StreamEstimationMetrics]:
+        """Yield provider text and return metrics when the stream finishes."""
+        t0 = time.perf_counter()
         cache_key_model = model_override or self.primary_model
         cache_key = EstimationCache.make_key(
             system_prompt=system_prompt,
@@ -203,9 +198,16 @@ class LLMWrapper:
         )
         cached = self.cache.get(cache_key)
         if cached:
+            metrics = StreamEstimationMetrics(
+                model=cached.get("model") or cache_key_model,
+                input_tokens=0,
+                output_tokens=0,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+                cache_hit=True,
+            )
             log.info("stream_cache_hit", chars=len(cached.get("estimation", "")))
             yield cached.get("estimation", "")
-            return
+            return metrics
 
         messages = [
             {"role": "system", "content": system_prompt},
@@ -223,11 +225,16 @@ class LLMWrapper:
             "llm_stream_started",
             model=model_override or self.primary_model,
         )
-        t0 = time.perf_counter()
         full_text: list[str] = []
+        reported_model = cache_key_model
+        usage = None
         try:
             response = self._dispatch(model_override=model_override, **kwargs)
             for chunk in response:
+                if model := getattr(chunk, "model", None):
+                    reported_model = model
+                if chunk_usage := getattr(chunk, "usage", None):
+                    usage = chunk_usage
                 delta = _extract_delta(chunk)
                 if delta:
                     full_text.append(delta)
@@ -244,20 +251,33 @@ class LLMWrapper:
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         rendered = "".join(full_text)
+        metrics = StreamEstimationMetrics(
+            model=_normalise_model_name(reported_model),
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
+            latency_ms=latency_ms,
+        )
         log.info("llm_stream_completed", latency_ms=latency_ms, chars=len(rendered))
 
         self.cache.set(
             cache_key,
             {
                 "estimation": rendered,
-                "model": model_override or self.primary_model,
-                "provider": _provider_from_model(model_override or self.primary_model),
+                "model": metrics.model,
+                "provider": _provider_from_model(metrics.model),
                 "finish_reason": "stop",
-                "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+                "usage": {
+                    "input_tokens": metrics.input_tokens or 0,
+                    "output_tokens": metrics.output_tokens or 0,
+                    "total_tokens": getattr(usage, "total_tokens", None) or 0,
+                },
                 "latency_ms": latency_ms,
-                "cost_usd": 0.0,
+                "cost_usd": _estimate_cost(
+                    metrics.model, metrics.input_tokens or 0, metrics.output_tokens or 0
+                ),
             },
         )
+        return metrics
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -278,6 +298,7 @@ class LLMWrapper:
         }
         if stream:
             kwargs["stream"] = True
+            kwargs["stream_options"] = {"include_usage": True}
 
         if thinking_budget is not None:
             target_model = model_override or self.primary_model
@@ -294,17 +315,7 @@ class LLMWrapper:
 
     def _dispatch(self, *, model_override: str | None, **kwargs: Any) -> Any:
         """Call the Router (with fallback) or LiteLLM directly when the caller
-        wants a specific model.
-
-        Streaming bypasses the Router: its load-balancing across deployments is
-        non-deterministic and would route some streaming calls to an
-        unreachable fallback (DNS/IPv6 issues with Anthropic in this dev
-        environment cause ``Connection refused`` mid-stream). For
-        ``stream=True`` we always go straight to the primary model.
-        """
-        if kwargs.get("stream") and not model_override:
-            model_override = self.primary_model
-
+        wants a specific model."""
         if model_override:
             api_key = (
                 self.anthropic_api_key
