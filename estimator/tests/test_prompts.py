@@ -8,8 +8,12 @@ sections only render when the matching enum value is requested, and that
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 from jinja2 import ChoiceLoader, DictLoader, Environment, StrictUndefined, UndefinedError
+from structlog.testing import capture_logs
 
 from app.prompts import loader
 from app.prompts.loader import render_estimation_prompt
@@ -75,6 +79,23 @@ def test_examples_block_is_included_in_system_prompt() -> None:
     system, _ = render_estimation_prompt(request)
     assert "<examples>" in system
     assert "</examples>" in system
+
+
+def test_render_logs_only_prompt_version_and_content_hash() -> None:
+    request = _make_request(description="Calendario de inspección para los técnicos del vivero.")
+
+    with capture_logs() as events:
+        system, user = render_estimation_prompt(request)
+
+    content = json.dumps([system, user], ensure_ascii=False, separators=(",", ":"))
+    assert events == [
+        {
+            "event": "estimation_prompt_rendered",
+            "log_level": "info",
+            "prompt_version": "v1",
+            "prompt_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        }
+    ]
 
 
 def test_version_selects_system_user_and_examples(monkeypatch: pytest.MonkeyPatch) -> None:

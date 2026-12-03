@@ -7,11 +7,16 @@ call site (``version="v2"``), not a code refactor.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
+import structlog
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from app.schemas.estimation import EstimationRequest
+
+log = structlog.get_logger()
 
 _BASE_DIR = Path(__file__).resolve().parent
 
@@ -45,4 +50,9 @@ def render_estimation_prompt(
     }
     system = _env.get_template(f"{template_dir}/system.j2").render(**context)
     user = _env.get_template(f"{template_dir}/user.j2").render(**context)
+
+    content = json.dumps([system, user], ensure_ascii=False, separators=(",", ":"))
+    prompt_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    log.info("estimation_prompt_rendered", prompt_version=version, prompt_hash=prompt_hash)
+
     return system, user

@@ -29,6 +29,38 @@ load_dotenv()
 API_BASE_URL = os.getenv("ESTIMATOR_API_BASE_URL", "http://localhost:8000")
 ESTIMATE_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/estimate"
 
+PHASE_TABLE_STYLE = """
+<style>
+.st-key-phase_estimate table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 0.75rem;
+    overflow: hidden;
+}
+.st-key-phase_estimate table :is(th, td) {
+    padding: 0.65rem 0.75rem;
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    overflow-wrap: anywhere;
+}
+.st-key-phase_estimate table thead {
+    background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+.st-key-phase_estimate table tbody tr:nth-child(even) {
+    background-color: color-mix(in srgb, currentColor 4%, transparent);
+}
+.st-key-phase_estimate table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.st-key-phase_estimate table :is(th, td):not(:first-child) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+</style>
+"""
+
 st.set_page_config(page_title="Software Estimator", page_icon="📊")
 st.title("Software Estimator")
 st.caption(
@@ -91,7 +123,12 @@ if submitted:
                 st.error("The estimator returned an invalid response.")
             else:
                 st.markdown(f"**Prompt version:** `{estimation.prompt_version}`")
-                st.markdown(estimation.text)
+                if request.output_format is OutputFormat.PHASES_TABLE:
+                    st.html(PHASE_TABLE_STYLE)
+                    with st.container(key="phase_estimate"):
+                        st.markdown(estimation.text)
+                else:
+                    st.markdown(estimation.text)
 
 
 with st.sidebar:
