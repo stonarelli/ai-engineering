@@ -32,37 +32,42 @@ def _make_request(**overrides) -> EstimationRequest:
     return EstimationRequest(**base)
 
 
-def test_user_prompt_wraps_description_in_project_description_block() -> None:
-    request = _make_request(description="UNIQUE-MARKER-12345 build a tiny scheduling app.")
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Build a scheduling app for a rehearsal studio.",
+        "  Calendario de inspección para técnicos.\nConserva <tags>, A & B y {{ asset_id }}.  ",
+    ],
+    ids=["plain", "multiline-with-special-characters"],
+)
+def test_user_prompt_wraps_description_literally(description: str) -> None:
+    request = _make_request(description=description)
     _system, user = render_estimation_prompt(request)
-    assert "<project_description>" in user
-    assert "UNIQUE-MARKER-12345 build a tiny scheduling app." in user
-    assert "</project_description>" in user
-    start = user.index("<project_description>")
-    end = user.index("</project_description>")
-    assert "UNIQUE-MARKER-12345" in user[start:end]
+    assert f"<project_description>\n{description}\n</project_description>" in user
 
 
-def test_phases_table_keyword_appears_only_when_format_requested() -> None:
-    table_request = _make_request(output_format=OutputFormat.PHASES_TABLE)
-    narrative_request = _make_request(output_format=OutputFormat.NARRATIVE)
+@pytest.mark.parametrize(
+    ("output_format", "expects_keyword"),
+    [(OutputFormat.PHASES_TABLE, True), (OutputFormat.NARRATIVE, False)],
+    ids=["phases_table", "narrative"],
+)
+def test_phases_table_keyword_matches_output_format(
+    output_format: OutputFormat, expects_keyword: bool
+) -> None:
+    system, _user = render_estimation_prompt(_make_request(output_format=output_format))
+    assert ("phases_table" in system) is expects_keyword
 
-    table_system, _ = render_estimation_prompt(table_request)
-    narrative_system, _ = render_estimation_prompt(narrative_request)
 
-    assert "phases_table" in table_system
-    assert "phases_table" not in narrative_system
-
-
-def test_detailed_includes_assumptions_per_phase_summary_does_not() -> None:
-    detailed_request = _make_request(detail_level=DetailLevel.DETAILED)
-    summary_request = _make_request(detail_level=DetailLevel.SUMMARY)
-
-    detailed_system, _ = render_estimation_prompt(detailed_request)
-    summary_system, _ = render_estimation_prompt(summary_request)
-
-    assert "list assumptions per phase" in detailed_system.lower()
-    assert "list assumptions per phase" not in summary_system.lower()
+@pytest.mark.parametrize(
+    ("detail_level", "expects_assumptions"),
+    [(DetailLevel.DETAILED, True), (DetailLevel.SUMMARY, False)],
+    ids=["detailed", "summary"],
+)
+def test_assumptions_instruction_matches_detail_level(
+    detail_level: DetailLevel, expects_assumptions: bool
+) -> None:
+    system, _user = render_estimation_prompt(_make_request(detail_level=detail_level))
+    assert ("list assumptions per phase" in system.lower()) is expects_assumptions
 
 
 def test_examples_block_is_included_in_system_prompt() -> None:
