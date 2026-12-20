@@ -32,7 +32,6 @@ from app.cache.semantic import EstimationSemanticCache
 from app.guardrails.input import check_input
 from app.guardrails.output import enforce_scope_response
 from app.prompts import render_estimation_prompt
-from app.prompts.loader import render_conversational_prompt
 from app.schemas.estimation import (
     DetailLevel,
     EstimationRequest,
@@ -179,22 +178,18 @@ class EstimationService:
         #    already concatenated any extracted attachment text into it).
         check_input(transcript, openai_client=self.openai_client)
 
-        # 2. Render the conversational system + user prompts (v2 includes the
-        #    <project_metadata> block).
-        system_prompt, user_message = render_conversational_prompt(
-            description=transcript,
+        # 2. Assemble the system prompt, recent turns and pending request.
+        messages = session.history.to_messages_list(
+            transcript=transcript,
             project_type=project_type,
             detail_level=detail_level,
             output_format=output_format,
-            metadata=session.metadata,
+            project_metadata=session.metadata,
             version=self.conversational_prompt_version,
         )
 
-        # 3. Build the messages array: fresh system + prior history (already
-        #    bounded by the sliding window) + current user.
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        messages.extend(session.history.to_messages())
-        messages.append({"role": "user", "content": user_message})
+        # 3. Keep the rendered user text to commit once the estimate succeeds.
+        user_message = messages[-1]["content"]
 
         log.info(
             "estimation_conversational_request",

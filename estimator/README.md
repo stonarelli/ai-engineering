@@ -26,6 +26,12 @@ El primer prompt incluye `<project_metadata></project_metadata>`. Después de ca
 
 Podés consultar los datos guardados en `GET /sessions/{session_id}`, dentro de `metadata`.
 
+## Ventana deslizante
+
+Cada turno reúne un mensaje del usuario y la respuesta del asistente. Al completar el séptimo turno, se descarta el primero. Podés cambiar el límite con `MAX_CONVERSATION_TURNS=6` en `.env`.
+
+`to_messages_list()` arma cada petición con el mensaje de sistema actualizado, los últimos seis pares y la nueva consulta. El mensaje de sistema queda fuera del recorte.
+
 ## Ejecutar en local
 
 Desde `ai-engineering/estimator`, configurá `OPENAI_API_KEY` en `.env`. Si el archivo todavía no existe, copiá `.env.example` como `.env`.

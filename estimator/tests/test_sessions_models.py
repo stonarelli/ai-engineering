@@ -9,6 +9,27 @@ from app.sessions.models import ConversationHistory, ProjectMetadata, Session
 from app.sessions.store import SessionNotFoundError, SessionStore
 
 
+def test_default_window_refreshes_system_prompt_and_keeps_six_pairs() -> None:
+    session = Session()
+    history = session.history
+    first = history.to_messages_list(project_metadata=session.metadata, transcript="Start")
+    assert [m["role"] for m in first] == ["system", "user"]
+    assert "<project_metadata></project_metadata>" in first[0]["content"]
+
+    for n in range(1, 8):
+        history.append(user=f"question {n}", assistant=f"answer {n}")
+    session.metadata.project_name = "Nimbus"
+    messages = history.to_messages_list(project_metadata=session.metadata, transcript="Next step")
+
+    assert [m["role"] for m in messages] == ["system"] + ["user", "assistant"] * 6 + ["user"]
+    assert '"project_name": "Nimbus"' in messages[0]["content"]
+    assert [m["content"] for m in messages[1:-1]] == [
+        text for n in range(2, 8) for text in (f"question {n}", f"answer {n}")
+    ]
+    assert "Next step" in messages[-1]["content"]
+    assert history.to_messages() == messages[1:-1]
+
+
 def test_history_sliding_window_drops_oldest_pairs() -> None:
     history = ConversationHistory(max_turns=2)
     history.append(user="t1u", assistant="t1a")

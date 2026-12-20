@@ -2,9 +2,8 @@
 
 Design notes
 ------------
-- ``ConversationHistory.to_messages()`` returns the recent user and assistant
-  messages. The service builds the system prompt from ``ProjectMetadata`` and
-  prepends it on every call, so trimming the history can never remove it.
+- ``ConversationHistory.to_messages_list()`` rebuilds the system prompt from
+  current project facts on every call, outside the sliding window.
 - ``ProjectMetadata`` uses ``Optional`` fields so an empty metadata block is a
   legitimate first-turn state. Merging is additive for the technology list and
   overwrite for scalar fields (see ``merge_with``).
@@ -18,6 +17,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from app.config import MAX_TURNS
+from app.prompts.loader import render_conversational_prompt
+from app.schemas.estimation import DetailLevel, OutputFormat, ProjectType
 
 Role = Literal["user", "assistant"]
 
@@ -40,7 +42,7 @@ class ConversationHistory(BaseModel):
     enforced on construction and after every ``append``.
     """
 
-    max_turns: int = Field(default=6, ge=1)
+    max_turns: int = Field(default=MAX_TURNS, ge=1)
     messages: list[Message] = Field(default_factory=list)
 
     def model_post_init(self, __context: object) -> None:
@@ -60,9 +62,33 @@ class ConversationHistory(BaseModel):
         self._trim()
 
     def to_messages(self) -> list[dict[str, str]]:
-        """Return the ``messages`` array ready to splice into the LLM call,
-        excluding any system prompt (the caller prepends that fresh each turn)."""
+        """Return only completed turns in chronological order."""
         return [{"role": m.role, "content": m.content} for m in self.messages]
+
+    def to_messages_list(
+        self,
+        *,
+        project_metadata: ProjectMetadata,
+        transcript: str,
+        project_type: ProjectType = ProjectType.WEB_SAAS,
+        detail_level: DetailLevel = DetailLevel.MEDIUM,
+        output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+        version: str = "v2",
+    ) -> list[dict[str, str]]:
+        """Build the LLM request without storing the pending turn in history."""
+        system, user = render_conversational_prompt(
+            description=transcript,
+            project_type=project_type,
+            detail_level=detail_level,
+            output_format=output_format,
+            metadata=project_metadata,
+            version=version,
+        )
+        return [
+            {"role": "system", "content": system},
+            *self.to_messages(),
+            {"role": "user", "content": user},
+        ]
 
     def _trim(self) -> None:
         del self.messages[: -(self.max_turns * 2)]

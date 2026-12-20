@@ -12,6 +12,7 @@ visible at the abstraction's surface.
 
 from __future__ import annotations
 
+from app.config import MAX_TURNS
 from app.sessions.models import ConversationHistory, Session
 
 
@@ -26,7 +27,7 @@ class SessionStore:
     which is acceptable for short, single-process practice conversations.
     """
 
-    def __init__(self, *, max_turns: int = 6) -> None:
+    def __init__(self, *, max_turns: int = MAX_TURNS) -> None:
         self._sessions: dict[str, Session] = {}
         self._max_turns = max_turns
 

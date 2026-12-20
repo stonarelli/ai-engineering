@@ -1,8 +1,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MAX_TURNS = 6
 
 
 class Settings(BaseSettings):
@@ -40,7 +42,7 @@ class Settings(BaseSettings):
     # --- Session 5 fields (conversational memory + attachments) ---
     # MAX_CONVERSATION_TURNS counts user+assistant pairs. The system prompt is
     # always preserved as an invariant on top of the window.
-    MAX_CONVERSATION_TURNS: int = 6
+    MAX_CONVERSATION_TURNS: int = Field(default=MAX_TURNS, ge=1)
     # Hard cap per extracted attachment (in characters) to protect the context
     # window. Real chunking enters in module 3.
     MAX_ATTACHMENT_CHARS: int = 60_000

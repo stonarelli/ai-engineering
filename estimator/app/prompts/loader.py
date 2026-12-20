@@ -8,6 +8,7 @@ call site (``version="v2"``), not a code refactor.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
@@ -18,7 +19,9 @@ from app.schemas.estimation import (
     OutputFormat,
     ProjectType,
 )
-from app.sessions.models import ProjectMetadata
+
+if TYPE_CHECKING:
+    from app.sessions.models import ProjectMetadata
 
 _BASE_DIR = Path(__file__).resolve().parent
 
