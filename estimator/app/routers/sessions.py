@@ -20,9 +20,11 @@ Error mapping mirrors the v1 router:
 
 from __future__ import annotations
 
+from typing import Annotated
+
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import UUID4, BaseModel, Field
+from pydantic import UUID4, BaseModel, BeforeValidator, Field
 
 from app.attachments.extractor import (
     AttachmentExtractionError,
@@ -90,17 +92,31 @@ def get_session(
     )
 
 
+def _omit_empty_attachments(value: object) -> object:
+    """Swagger UI can submit an empty string for an unselected file input."""
+    if isinstance(value, list):
+        return [item for item in value if item != ""]
+    return value
+
+
 @router.post("/{session_id}/estimate", response_model=EstimationResponse)
 async def estimate_in_session(
     session_id: str,
-    transcript: str = Form(..., min_length=20, max_length=80_000),
-    project_type: ProjectType = Form(...),
-    detail_level: DetailLevel = Form(...),
-    output_format: OutputFormat = Form(...),
-    attachments: list[UploadFile] = File(default_factory=list),
+    transcript: Annotated[str, Form(min_length=20, max_length=80_000)],
+    attachments: Annotated[
+        list[UploadFile], BeforeValidator(_omit_empty_attachments), File(default_factory=list)
+    ],
+    project_type: ProjectType = Form(ProjectType.WEB_SAAS),
+    detail_level: DetailLevel = Form(DetailLevel.MEDIUM),
+    output_format: OutputFormat = Form(OutputFormat.PHASES_TABLE),
     store: SessionStore = Depends(get_session_store),
     service: EstimationService = Depends(get_estimation_service),
 ) -> EstimationResponse:
+    """Submit a transcript and optionally repeat the attachments field for each PDF or DOCX.
+
+    The service extracts text locally and appends each document to the transcript
+    before rendering the prompt.
+    """
     try:
         session = store.get_or_404(session_id)
     except SessionNotFoundError as exc:

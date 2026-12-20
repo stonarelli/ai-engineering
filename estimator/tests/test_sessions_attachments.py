@@ -1,4 +1,4 @@
-"""Integration test: a PDF attachment reaches the LLM as part of the user message."""
+"""Multipart requests and the resulting estimation prompts."""
 
 from __future__ import annotations
 
@@ -28,6 +28,32 @@ VALID_FORM_FIELDS = {
     "detail_level": "medium",
     "output_format": "phases_table",
 }
+
+
+def test_minimal_form_keeps_documents_in_upload_order(
+    conversational_client: tuple[TestClient, object],
+    fake_wrapper: FakeLLMWrapper,
+) -> None:
+    client, _ = conversational_client
+    fake_wrapper.add_turn()
+    session_id = client.post("/sessions").json()["session_id"]
+    transcript = VALID_FORM_FIELDS["transcript"]
+    response = client.post(
+        f"/sessions/{session_id}/estimate",
+        data={"transcript": transcript},
+        files=[
+            ("attachments", ("scope.docx", _docx_bytes(["Build a CRM."]))),
+            ("attachments", (None, "")),
+            ("attachments", ("stack.docx", _docx_bytes(["Use React."]))),
+        ],
+    )
+    assert response.status_code == 200, response.text
+    prompt = fake_wrapper.chat_calls[0]["messages"][-1]["content"]
+    assert (
+        f"{transcript}\n\n"
+        "--- attachment: scope.docx ---\nBuild a CRM.\n--- end attachment ---\n\n"
+        "--- attachment: stack.docx ---\nUse React.\n--- end attachment ---"
+    ) in prompt
 
 
 def test_docx_attachment_contents_reach_llm(
@@ -117,18 +143,37 @@ def test_unsupported_attachment_returns_415(
     assert response.json()["detail"]["reason"] == "unsupported_attachment"
 
 
+@pytest.mark.parametrize("send_empty_value", [False, True])
 def test_no_attachments_still_works(
     conversational_client: tuple[TestClient, object],
     fake_wrapper: FakeLLMWrapper,
+    send_empty_value: bool,
 ) -> None:
     client, _ = conversational_client
     fake_wrapper.add_turn()
 
     session_id = client.post("/sessions").json()["session_id"]
-    response = client.post(f"/sessions/{session_id}/estimate", data=VALID_FORM_FIELDS)
+    files = {"transcript": (None, VALID_FORM_FIELDS["transcript"])}
+    if send_empty_value:
+        files["attachments"] = (None, "")
+    response = client.post(f"/sessions/{session_id}/estimate", files=files)
     assert response.status_code == 200
     estimation_call = fake_wrapper.chat_calls[0]
     last_user_message = next(
         m for m in reversed(estimation_call["messages"]) if m["role"] == "user"
     )
     assert "--- attachment:" not in last_user_message["content"]
+
+
+def test_attachment_filename_without_upload_is_invalid(
+    conversational_client: tuple[TestClient, object],
+) -> None:
+    client, _ = conversational_client
+    session_id = client.post("/sessions").json()["session_id"]
+    response = client.post(
+        f"/sessions/{session_id}/estimate",
+        data=VALID_FORM_FIELDS,
+        files={"attachments": (None, "spec.pdf")},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][:2] == ["body", "attachments"]
