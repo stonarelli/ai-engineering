@@ -40,6 +40,12 @@ Desde `ai-engineering/estimator`, configurá `OPENAI_API_KEY` en `.env`. Si el a
 uv run uvicorn app.main:app --reload
 ```
 
+## Cliente Streamlit
+
+Con la API activa, abrí otra terminal en `ai-engineering/estimator` y ejecutá `uv run streamlit run streamlit_app.py`. Si usás otro puerto para la API, ajustá `ESTIMATOR_API_BASE_URL` en `.env` antes de iniciar el cliente.
+
+En [Streamlit](http://127.0.0.1:8501), escribí la transcripción y agregá los PDF o DOCX que quieras. Al pulsar **Estimar proyecto**, el panel lateral muestra los datos del proyecto y cuántos turnos conserva el historial. **Nueva conversación** crea otra sesión y limpia el formulario y el resultado.
+
 ## Probar en [Swagger](http://127.0.0.1:8000/docs)
 
 1. Ejecutá `POST /sessions` y copiá el `session_id`.
