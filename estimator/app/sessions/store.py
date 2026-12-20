@@ -20,6 +20,12 @@ class SessionNotFoundError(KeyError):
 
 
 class SessionStore:
+    """Keep sessions local so the exercise runs without a database or Redis.
+
+    Each worker has its own dictionary. Restarting it clears its sessions,
+    which is acceptable for short, single-process practice conversations.
+    """
+
     def __init__(self, *, max_turns: int = 6) -> None:
         self._sessions: dict[str, Session] = {}
         self._max_turns = max_turns

@@ -2,11 +2,9 @@
 
 Design notes
 ------------
-- ``ConversationHistory.to_messages()`` returns the LLM-ready ``messages``
-  array (the ``role``/``content`` dicts expected by both OpenAI and Anthropic
-  through LiteLLM + Instructor). The system prompt is supplied at call time
-  because it is regenerated from the current ``ProjectMetadata`` each turn —
-  it is NOT stored as a fixed entry in the history.
+- ``ConversationHistory.to_messages()`` returns the recent user and assistant
+  messages. The service builds the system prompt from ``ProjectMetadata`` and
+  prepends it on every call, so trimming the history can never remove it.
 - ``ProjectMetadata`` uses ``Optional`` fields so an empty metadata block is a
   legitimate first-turn state. Merging is additive for the technology list and
   overwrite for scalar fields (see ``merge_with``).
@@ -39,16 +37,26 @@ class ConversationHistory(BaseModel):
 
     ``max_turns`` counts pairs (user+assistant). When the window is exceeded,
     the oldest pairs are dropped from the front. The window invariant is
-    enforced after every ``append`` so callers never see an oversized history.
+    enforced on construction and after every ``append``.
     """
 
     max_turns: int = Field(default=6, ge=1)
     messages: list[Message] = Field(default_factory=list)
 
+    def model_post_init(self, __context: object) -> None:
+        """Apply the same window when loading an existing history."""
+        for index, message in enumerate(self.messages):
+            expected = "user" if index % 2 == 0 else "assistant"
+            if message.role != expected:
+                raise ValueError(f"Expected {expected} at message {index}")
+        if len(self.messages) % 2:
+            raise ValueError("History must contain complete turns")
+        self._trim()
+
     def append(self, *, user: str, assistant: str) -> None:
         """Add one turn (user message + assistant message) and trim the window."""
-        self.messages.append(Message(role="user", content=user))
-        self.messages.append(Message(role="assistant", content=assistant))
+        turn = [Message(role="user", content=user), Message(role="assistant", content=assistant)]
+        self.messages.extend(turn)
         self._trim()
 
     def to_messages(self) -> list[dict[str, str]]:
@@ -57,13 +65,7 @@ class ConversationHistory(BaseModel):
         return [{"role": m.role, "content": m.content} for m in self.messages]
 
     def _trim(self) -> None:
-        max_messages = self.max_turns * 2
-        overflow = len(self.messages) - max_messages
-        if overflow > 0:
-            # Drop in pairs so role alternation stays intact.
-            if overflow % 2 != 0:
-                overflow += 1
-            del self.messages[:overflow]
+        del self.messages[: -(self.max_turns * 2)]
 
 
 class ProjectMetadata(BaseModel):

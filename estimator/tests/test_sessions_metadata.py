@@ -7,6 +7,8 @@ test runs offline and deterministically.
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -161,7 +163,17 @@ def test_session_404_returns_not_found(client: TestClient) -> None:
     assert r.json()["detail"] == "session_not_found"
 
 
-def test_create_session_returns_unique_ids(client: TestClient) -> None:
-    a = client.post("/sessions").json()["session_id"]
-    b = client.post("/sessions").json()["session_id"]
-    assert a != b
+def test_create_session_returns_reusable_uuid4(client: TestClient) -> None:
+    response = client.post("/sessions")
+    assert response.status_code == 201
+    assert set(response.json()) == {"session_id"}
+    session_id = response.json()["session_id"]
+    assert UUID(session_id).version == 4
+
+    other = client.post("/sessions")
+    assert other.json()["session_id"] != session_id
+
+    info = client.get(f"/sessions/{session_id}")
+    assert info.status_code == 200
+    assert info.json()["session_id"] == session_id
+    assert info.json()["message_count"] == 0

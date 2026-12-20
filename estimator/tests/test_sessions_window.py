@@ -68,6 +68,10 @@ def test_eight_turns_never_exceed_window(
     # max_turns=3 → at most 3 user/assistant pairs from history,
     # plus 1 system + 1 current user. Cap = 1 + 6 + 1 = 8.
     for idx, call in enumerate(estimation_calls):
+        messages = call["messages"]
+        assert messages[0]["role"] == "system"
+        assert messages[0]["content"].strip()
+        assert all(message["role"] != "system" for message in messages[1:])
         assert len(call["messages"]) <= 8, (
             f"Estimation call {idx} sent {len(call['messages'])} messages; "
             "the sliding window should cap it at 8."

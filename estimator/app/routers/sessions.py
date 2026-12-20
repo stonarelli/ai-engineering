@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 from app.attachments.extractor import (
     AttachmentExtractionError,
@@ -49,7 +49,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 
 class CreateSessionResponse(BaseModel):
-    session_id: str = Field(description="UUID identifier for the new conversational session.")
+    session_id: UUID4 = Field(description="UUID v4 identifying the new conversation.")
 
 
 class SessionInfoResponse(BaseModel):
@@ -63,6 +63,11 @@ class SessionInfoResponse(BaseModel):
 def create_session(
     store: SessionStore = Depends(get_session_store),
 ) -> CreateSessionResponse:
+    """Start a conversation without a request body.
+
+    Save the returned session_id across pages and reuse it in the path of
+    GET /sessions/{session_id} and POST /sessions/{session_id}/estimate.
+    """
     session = store.create()
     log.info("session_created", session_id=session.session_id)
     return CreateSessionResponse(session_id=session.session_id)

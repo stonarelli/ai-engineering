@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from app.sessions.models import ConversationHistory, ProjectMetadata, Session
 from app.sessions.store import SessionNotFoundError, SessionStore
@@ -18,6 +19,22 @@ def test_history_sliding_window_drops_oldest_pairs() -> None:
     assert len(messages) == 4  # 2 turns * 2 messages
     assert messages[0] == {"role": "user", "content": "t2u"}
     assert messages[-1] == {"role": "assistant", "content": "t3a"}
+
+
+def test_loading_history_keeps_only_complete_recent_turns() -> None:
+    history = ConversationHistory()
+    history.append(user="first", assistant="one")
+    history.append(user="second", assistant="two")
+    restored = ConversationHistory(max_turns=1, messages=history.messages)
+    assert restored.to_messages() == history.to_messages()[-2:]
+
+
+@pytest.mark.parametrize("roles", [("user",), ("assistant", "user")])
+def test_history_rejects_malformed_turns(roles: tuple[str, ...]) -> None:
+    with pytest.raises(ValidationError):
+        ConversationHistory.model_validate(
+            {"messages": [{"role": role, "content": "hello"} for role in roles]}
+        )
 
 
 def test_history_to_messages_excludes_system_prompt() -> None:
@@ -61,6 +78,20 @@ def test_session_store_create_returns_unique_ids() -> None:
     s2 = store.create()
     assert s1.session_id != s2.session_id
     assert len(store) == 2
+
+
+def test_sessions_isolate_history_and_metadata_after_eviction() -> None:
+    store = SessionStore(max_turns=1)
+    first, second = store.create(), store.create()
+    first.history.append(user="Use Python", assistant="OK")
+    first.metadata.mentioned_technologies.append("Python")
+    first.history.append(user="Estimate it", assistant="Two days")
+
+    current = store.get_or_404(first.session_id)
+    assert current.metadata.mentioned_technologies == ["Python"]
+    assert current.history.to_messages()[0]["content"] == "Estimate it"
+    assert second.history.messages == []
+    assert second.metadata.is_empty()
 
 
 def test_session_store_get_or_404_raises_for_unknown() -> None:
