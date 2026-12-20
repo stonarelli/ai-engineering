@@ -18,6 +18,14 @@ La tienda debe aceptar pagos con Stripe.
 --- end attachment ---
 ```
 
+## Memoria del proyecto
+
+Elegí un **LLM extractor** porque puede reconocer el mismo dato expresado de distintas maneras, por ejemplo, «somos tres» y «el equipo tiene 3 integrantes». Esto suma una llamada por turno, con su costo y tiempo de espera.
+
+El primer prompt incluye `<project_metadata></project_metadata>`. Después de cada estimación, el extractor lee la transcripción y la respuesta, y devuelve un JSON con el nombre del proyecto, el tamaño del equipo, las tecnologías y el alcance acordado. El servicio valida los datos con Pydantic y los incorpora al siguiente prompt. Si la extracción falla, conserva los datos anteriores.
+
+Podés consultar los datos guardados en `GET /sessions/{session_id}`, dentro de `metadata`.
+
 ## Ejecutar en local
 
 Desde `ai-engineering/estimator`, configurá `OPENAI_API_KEY` en `.env`. Si el archivo todavía no existe, copiá `.env.example` como `.env`.

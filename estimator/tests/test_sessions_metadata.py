@@ -7,6 +7,7 @@ test runs offline and deterministically.
 
 from __future__ import annotations
 
+import json
 from uuid import UUID
 
 import pytest
@@ -141,11 +142,19 @@ def test_two_turns_accumulate_metadata(
     assert body["prompt_version"] == "v2"
     assert body["cached"] is False
     assert body["result"]["total_cost_eur"] == 25_000
+    first_prompt = fake_wrapper.chat_calls[0]["messages"][0]["content"]
+    assert "<project_metadata></project_metadata>" in first_prompt
 
     # Turn 2 — adds billing
     follow_up = {**VALID_FORM, "transcript": "Now add Stripe-based billing on top."}
     r2 = client.post(f"/sessions/{session_id}/estimate", data=follow_up)
     assert r2.status_code == 200, r2.text
+    assert [call["response_model"] for call in fake_wrapper.chat_calls] == [
+        "EstimationResult", "ProjectMetadata", "EstimationResult", "ProjectMetadata"
+    ]
+    second_prompt = fake_wrapper.chat_calls[2]["messages"][0]["content"]
+    block = second_prompt.split("<project_metadata>")[1].split("</project_metadata>")[0]
+    assert json.loads(block) == fake_wrapper.scripted[0][1].model_dump()
 
     # The session should reflect the merged metadata.
     info = client.get(f"/sessions/{session_id}").json()

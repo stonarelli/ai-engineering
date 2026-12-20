@@ -74,7 +74,6 @@ def render_conversational_prompt(
         "detail_level": detail_level.value,
         "output_format": output_format.value,
         "metadata": metadata,
-        "metadata_is_empty": metadata.is_empty(),
     }
     system = _env.get_template(f"estimation/{version}/system.j2").render(**context)
     user = _env.get_template(f"estimation/{version}/user.j2").render(**context)
